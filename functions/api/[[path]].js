@@ -312,9 +312,9 @@ const scheduleOf = (db, bookId) =>
 
 route('GET', '/api/books/:id/schedule', async ({ db, params }) => json({ sections: await scheduleOf(db, params.id) }));
 
-// Admins: replace a book's whole schedule; an empty list clears it.
+// Any signed-in member: replace a book's whole schedule; an empty list clears it.
 route('PUT', '/api/books/:id/schedule', async ({ db, me, params, body }) => {
-  if (!isAdmin(me)) return ADMINS_ONLY();
+  if (!me) return SIGNED_OUT();
   const book = await db.prepare('SELECT id FROM books_read WHERE id = ?').bind(params.id).first();
   if (!book) return bad('no such book', 404);
   const { sections, error } = cleanSchedule(body.sections);
@@ -332,8 +332,8 @@ route('PUT', '/api/books/:id/schedule', async ({ db, me, params, body }) => {
 const GOODREADS_CACHE = '-3 hours';
 const currentBookRow = (db) => db.prepare('SELECT id, title FROM books_read ORDER BY position DESC LIMIT 1').first();
 
-// A member's latest Goodreads progress on a book, from their public updates feed, cached in reading_progress.
-// A feed that can't be read or has no match counts as no progress (and is cached the same way).
+// A member's latest Goodreads progress on a book, from their public status updates page, cached in reading_progress.
+// A page that can't be read or has no match counts as no progress (and is cached the same way).
 async function goodreadsProgress(db, member, book) {
   const cached = await db.prepare(`SELECT page, pages, percent, updated_at, fetched_at > datetime('now', ?) AS fresh
     FROM reading_progress WHERE member_id = ? AND book_id = ? AND source = 'goodreads'`).bind(GOODREADS_CACHE, member.id, book.id).first();
@@ -342,7 +342,7 @@ async function goodreadsProgress(db, member, book) {
   const id = goodreadsUserId(member.goodreads_url);
   if (id) {
     try {
-      const res = await fetch(goodreadsFeedUrl(id), { headers: { 'User-Agent': 'geb-club.link', Accept: 'application/rss+xml, application/xml' }, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(goodreadsFeedUrl(id), { headers: { 'User-Agent': 'geb-club.link', Accept: 'text/html' }, signal: AbortSignal.timeout(5000) });
       if (res.ok) found = latestFor(parseUpdates(await res.text()), book.title);
     } catch {}
   }
@@ -541,7 +541,10 @@ route('GET', '/api/elections/:id', async ({ db, params, me }) => {
   const counting = (admin || hasVoted) && e.status === 'voting' && ballots.length && candidates.length;
   const live = counting ? (admin ? await count(db, e) : standings(await count(db, e))) : null;
   const book = e.status === 'closed' ? await db.prepare('SELECT id, position, title FROM books_read WHERE election_id = ?').bind(e.id).first() : null;
-  return json({ election: e, methods: METHODS, candidates, ballots: shown, live, book });
+  // Whoever sees the ballots also gets each voter's debt weight, for the head-to-head view's
+  // weighting switch: the weights the count used, or for a plain STAR election the ones it would have.
+  const debtWeights = e.status === 'closed' || (admin && e.status === 'voting') ? await debtWeightsFor(db, e, ballots, live) : null;
+  return json({ election: e, methods: METHODS, candidates, ballots: shown, live, book, debtWeights });
 });
 
 route('PATCH', '/api/elections/:id', async ({ db, params, body }) => {
@@ -668,6 +671,19 @@ async function count(db, e) {
   const ballots = (await ballotsOf(db, e.id)).map((b) => ({ voter: String(b.member_id), scores: b.scores }));
   const state = await debtState(db, e.id);
   return tally({ method: e.method, candidates: cands.map((c) => String(c.id)), ballots, seed: `election-${e.id}` }, state);
+}
+
+// Debt weights of an election's voters, as of when it was (or will be) counted.
+async function debtWeightsFor(db, e, ballots, live) {
+  const counted = e.method === 'debt-star' && (e.status === 'closed' ? e.result : live)?.weights;
+  if (counted) return counted;
+  let state;
+  if (e.status === 'closed') {
+    const history = await closedHistory(db);
+    const i = history.findIndex((h) => h.id === e.id);
+    state = replay(i < 0 ? history : history.slice(0, i), await startState(db));
+  } else state = await debtState(db, e.id);
+  return weightsFor(state, ballots.map((b) => String(b.member_id)));
 }
 
 route('POST', '/api/elections/:id/close', async ({ db, params, body }) => {

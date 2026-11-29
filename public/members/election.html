@@ -6,6 +6,25 @@
 <title>Election · GEB Club</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="icon" href="/favicon.svg">
+<style>
+details.h2h { margin-top: 2.5rem; }
+details.h2h > summary { list-style-position: inside; }
+details.h2h > summary h2 { display: inline; }
+.h2h-controls { display: flex; flex-wrap: wrap; gap: .4rem 2rem; margin: .8rem 0; }
+.h2h-opts { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .2rem 1rem; align-items: center; }
+.h2h-opts legend { float: left; margin-right: .2rem; padding: 0; }
+.h2h-opts label { white-space: nowrap; }
+.h2h-methods th { text-align: left; font-weight: 400; text-transform: none; letter-spacing: 0; font-size: inherit; color: var(--muted); white-space: normal; }
+.pairwise td.pw { text-align: center; }
+.pairwise td.pw b { display: inline-flex; align-items: center; justify-content: center; min-width: 2.2rem; height: 2rem; padding: 0 .3rem; border-radius: 7px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.pairwise td.win b { background: color-mix(in oklab, var(--good) 28%, transparent); }
+.pairwise td.loss b { color: var(--muted); }
+.pairwise td.tie b { outline: 1px dashed var(--rule); }
+.pairwise td.self { color: var(--muted); }
+.pairwise .out, .pairwise th.out { opacity: .45; }
+.pairwise tbody .voter { font-size: .85rem; }
+.pairwise thead th.voter { white-space: normal; }
+</style>
 </head>
 <body>
 <header class="site"><nav>
@@ -16,6 +35,8 @@
 <main id="main"><p class="muted">Loading…</p></main>
 <script type="module">
 import { api, el, fmt, pill, bookCard, bookSearch, getMe, who, thumb, coverUrl } from './app.js';
+import { analyze, copelandScore } from './condorcet.js';
+import { contributions, voterColors } from './contrib.js';
 
 const id = new URLSearchParams(location.search).get('id');
 const main = document.getElementById('main');
@@ -26,7 +47,7 @@ async function load() {
   const [data, ms, m] = await Promise.all([api(`/api/elections/${id}`), api('/api/members'), getMe()]);
   members = ms;
   me = m;
-  const { election: e, candidates, ballots, methods, live, book } = data;
+  const { election: e, candidates, ballots, methods, live, book, debtWeights } = data;
   document.title = `${e.title} · GEB Club`;
   const head = [
     el('p.small.back', el('a', { href: '/members/current' }, '← All elections')),
@@ -38,8 +59,8 @@ async function load() {
       }, '.link.small')]),
   ];
   const body = e.status === 'nominating' ? nominating(e, candidates)
-    : e.status === 'voting' ? await voting(e, candidates, ballots, live)
-    : results(e, candidates, ballots, book);
+    : e.status === 'voting' ? await voting(e, candidates, ballots, live, debtWeights)
+    : results(e, candidates, ballots, book, debtWeights);
   main.replaceChildren(...[...head, ...body].flat(Infinity).filter((n) => n != null && n !== false && n !== ''));
 }
 
@@ -162,7 +183,7 @@ function nominating(e, candidates) {
 }
 
 // ---------------------------------------------------------------- voting
-async function voting(e, candidates, ballots, live) {
+async function voting(e, candidates, ballots, live, debtWeights) {
   const voted = new Set(ballots.map((b) => String(b.member_id)));
   const votedList = [
     el('h2', `Voted (${ballots.length})`),
@@ -225,7 +246,8 @@ async function voting(e, candidates, ballots, live) {
     admin() && [el('h2', 'Count so far'),
       live ? tallyView(e, candidates, ballots, live, live.winner, 'Winning now',
         (bl) => action('Remove', () => confirm(`Remove ${bl.name}'s ballot?`) && api(`/api/elections/${id}/ballots/${bl.member_id}`, { method: 'DELETE' }), '.link.small'))
-        : el('p.muted', 'No ballots yet')],
+        : el('p.muted', 'No ballots yet'),
+      live && headToHead(e, candidates, ballots, debtWeights, live.winner)],
     !admin() && cast && live && [el('h2', 'Count so far'), tallyView(e, candidates, null, live, live.winner, 'Winning now')],
     el('div.actions',
       action('Close voting and count', async () => {
@@ -237,10 +259,87 @@ async function voting(e, candidates, ballots, live) {
 }
 
 // ---------------------------------------------------------------- results
-const results = (e, candidates, ballots, book) => {
+const results = (e, candidates, ballots, book, debtWeights) => {
   const [winner, ...rest] = tallyView(e, candidates, ballots, e.result, e.winner_id, 'Winner');
-  return [winner, book && el('p.small', el('a', { href: `/members/book?id=${book.id}` }, 'Notes and favorites')), ...rest];
+  return [winner, book && el('p.small', el('a', { href: `/members/book?id=${book.id}` }, 'Notes and favorites')), ...rest,
+    headToHead(e, candidates, ballots, debtWeights, e.winner_id)];
 };
+
+// ---------------------------------------------------------------- head to head
+// Collapsed at the end: every pair of books, and who Condorcet methods would pick,
+// with or without debt weights, from all books or only the Smith or Schwartz set.
+function headToHead(e, candidates, ballots, debtWeights, winnerId) {
+  if (!ballots?.length || candidates.length < 2 || !ballots[0].scores) return '';
+  const byId = Object.fromEntries(candidates.map((c) => [String(c.id), c]));
+  const ids = candidates.map((c) => String(c.id));
+  const votes = ballots.map((b) => ({ voter: String(b.member_id), scores: b.scores }));
+  const title = (cid) => byId[cid]?.title ?? '?';
+  const names = (xs) => xs.map(title).join(', ');
+  const key = `h2h-${e.id}`;
+  let weighting = debtWeights && e.method === 'debt-star' ? 'debt' : 'equal', filter = 'all';
+
+  const radios = (name, legend, options, current, set) => el('fieldset.h2h-opts',
+    el('legend.small.muted', legend),
+    options.map(([value, label]) => el('label',
+      el('input', { type: 'radio', name: `${key}-${name}`, value, checked: value === current, onchange: () => { set(value); draw(); } }),
+      ' ', label)));
+
+  const body = el('div');
+  const draw = () => {
+    const r = analyze(ids, votes, weighting === 'debt' ? debtWeights : {}, filter);
+    const inField = new Set(r.field);
+    const rows = [...ids].sort((a, b) => copelandScore(ids, r.d, b) - copelandScore(ids, r.d, a));
+    const record = (a) => {
+      let w = 0, l = 0, t = 0;
+      for (const b of ids) if (b !== a) { const x = r.d[a][b] - r.d[b][a]; if (Math.abs(x) < 1e-9) t++; else if (x > 0) w++; else l++; }
+      return `${w}–${l}${t ? `–${t}` : ''}`;
+    };
+    const outcome = (ws) => (!ws.length ? el('span.muted', 'none: no book beats every other')
+      : ws.length > 1 ? ['Tie: ', names(ws)]
+      : el(ws[0] === String(winnerId) ? 'strong' : 'span', title(ws[0])));
+    body.replaceChildren(
+      el('div.table-wrap', el('table.h2h-methods',
+        el('tbody', r.methods.map((m) => el('tr', el('th', { scope: 'row' }, m.label), el('td', outcome(m.winners))))))),
+      el('p.small', el('strong', 'Smith set: '), names(r.smith), el('br'), el('strong', 'Schwartz set: '), names(r.schwartz)),
+      el('div.table-wrap.breakout', el('table.ballots.pairwise',
+        el('thead', el('tr', el('th.voter', 'Row over column'), el('th.num', 'Record'),
+          rows.map((c) => el(`th.cand${inField.has(c) ? '' : '.out'}`, { title: title(c), scope: 'col' },
+            thumb(byId[c].cover_url || coverUrl(byId[c].cover_id, 'S')), el('span', title(c)))))),
+        el('tbody', rows.map((a) => el(`tr${inField.has(a) ? '' : '.out'}`,
+          el('th.voter', { scope: 'row', title: title(a) }, title(a)),
+          el('td.num', record(a)),
+          rows.map((b) => {
+            if (a === b) return el('td.pw.self', '—');
+            const x = r.d[a][b] - r.d[b][a];
+            const cls = Math.abs(x) < 1e-9 ? 'tie' : x > 0 ? 'win' : 'loss';
+            return el(`td.pw.${cls}`, { title: `${title(a)} over ${title(b)}: ${fmt(r.d[a][b])} to ${fmt(r.d[b][a])}` }, el('b', fmt(r.d[a][b])));
+          })))))),
+    );
+  };
+  draw();
+
+  return el('details.h2h',
+    el('summary', el('h2', 'Head to head')),
+    el('p.small.muted', 'Each cell is how much voting weight scored the row\'s book above the column\'s book (equal scores count for neither). ',
+      'Green: the row book wins that pair. Methods choose from the books in the field; the STAR winner is in bold.',
+      e.method !== 'debt-star' && debtWeights ? ' This election used plain STAR; debt weights are what each voter would have had.' : ''),
+    el('div.h2h-controls',
+      debtWeights && radios('w', 'Weighting', [['debt', 'Debt-weighted'], ['equal', 'One vote each']], weighting, (v) => (weighting = v)),
+      radios('f', 'Field', [['all', 'All books'], ['smith', 'Smith set'], ['schwartz', 'Schwartz set']], filter, (v) => (filter = v))),
+    body);
+}
+
+// One voter highlighted on every bar, the legend and the ballots table (hover, focus or tap; tap again to let go).
+let pinned = null;
+const highlight = (voter) => {
+  main.classList.toggle('voter-hl', voter != null);
+  for (const n of main.querySelectorAll('[data-voter]')) n.classList.toggle('hl', n.dataset.voter === voter);
+};
+const hoverable = (voter) => ({
+  'data-voter': voter,
+  onmouseenter: () => highlight(voter), onmouseleave: () => highlight(pinned),
+  onclick: () => { pinned = pinned === voter ? null : voter; highlight(pinned); },
+});
 
 // The count: winner, scoring round, runoff and every ballot. Used for closed elections, and for
 // admins while voting is open (ballotAction adds a control to each ballot row). With ballots null
@@ -258,6 +357,23 @@ function tallyView(e, candidates, ballots, r, winnerId, winnerLabel, ballotActio
   const runoffTotal = b ? (r.runoff[a] + r.runoff[b] + r.runoff.noPreference) || 1 : 1;
   const side = (cid) => el(`div.side${String(cid) === String(winnerId) ? '' : '.lost'}`, el('span.n', fmt(r.runoff[cid])), title(cid));
 
+  // With the ballots shown, each bar is split into one colored part per voter.
+  pinned = null;
+  main.classList.remove('voter-hl');
+  const parts = ballots?.length ? contributions(candidates, ballots, r.weights ?? {}, r.finalists) : null;
+  const colors = parts ? voterColors(ballots) : {};
+  const nameOf = Object.fromEntries((ballots ?? []).map((bl) => [String(bl.member_id), bl.name]));
+  const seg = (p, label, color = colors[p.voter]) => el('i.seg', { ...hoverable(p.voter), title: `${nameOf[p.voter]}: ${label}`,
+    style: `flex:${p.value} 1 0${color ? `;background:${color}` : ''}` });
+  const scoreLabel = (p) => (weighted ? `${p.score} × ${fmt(p.weight)} = ${fmt(p.value)}` : String(p.score));
+  const legend = parts && el('ul.legend', ballots.map((bl) => {
+    const v = String(bl.member_id);
+    return el('li', el('button.chip', { type: 'button', ...hoverable(v), onfocus: () => highlight(v), onblur: () => highlight(pinned) },
+      el('span.swatch', { style: `background:${colors[v]}` }), who(bl.name)));
+  }));
+  const runoffPart = (key, cls) => el(`i.${cls}${parts ? '.parts' : ''}`, { style: `flex:${r.runoff[key === 'none' ? 'noPreference' : key] / runoffTotal}` },
+    parts && parts.runoff[key].map((p) => key === 'none' ? seg(p, 'no preference', null) : seg(p, fmt(p.value))));
+
   return [
     el('div.card.winner-card', el('div.eyebrow', winnerLabel), bookCard(winner)),
     weighted && r.plainStarWinner !== String(winnerId)
@@ -266,11 +382,13 @@ function tallyView(e, candidates, ballots, r, winnerId, winnerLabel, ballotActio
       `${t.round === 'runoff' ? 'Runoff' : 'Scoring round'} tie: ${t.tied.map(title).join(', ')}. Broken by ${t.how}.`)),
 
     el('h2', 'Scoring round'),
+    legend,
     el('div.tally', [...candidates].sort((x, y) => r.totals[y.id] - r.totals[x.id]).map((c) => {
       const fin = r.finalists.includes(String(c.id)) ? '.fin' : '';
       return [
         el(`div.name${fin}`, cover(c), el('span', c.title, fin ? el('span.muted.small', { style: 'font-weight:400' }, ' · finalist') : '')),
-        el(`div.track${fin}`, el('div.bar', { style: `width:${(100 * r.totals[c.id]) / maxTotal}%` })),
+        el(`div.track${fin}`, el(`div.bar${parts ? '.parts' : ''}`, { style: `width:${(100 * r.totals[c.id]) / maxTotal}%` },
+          parts && parts.scoring[String(c.id)].map((p) => seg(p, scoreLabel(p))))),
         el(`div.val${fin}`, fmt(r.totals[c.id]))];
     })),
 
@@ -278,16 +396,14 @@ function tallyView(e, candidates, ballots, r, winnerId, winnerLabel, ballotActio
       el('div.runoff',
         el('div.sides', side(a), side(b)),
         el('div.split', { role: 'img', 'aria-label': `${title(a)} ${fmt(r.runoff[a])}, ${title(b)} ${fmt(r.runoff[b])}, no preference ${fmt(r.runoff.noPreference)}` },
-          el('i.a', { style: `flex:${r.runoff[a] / runoffTotal}` }),
-          el('i.none', { style: `flex:${r.runoff.noPreference / runoffTotal}` }),
-          el('i.b', { style: `flex:${r.runoff[b] / runoffTotal}` })),
+          runoffPart(a, 'a'), runoffPart('none', 'none'), runoffPart(b, 'b')),
         el('div.mid.muted.small', `No preference ${fmt(r.runoff.noPreference)}`))] : '',
 
     ballots && el('h2', `Ballots (${ballots.length})`),
     ballots && el('div.table-wrap.breakout', el('table.ballots',
       el('thead', el('tr', el('th.voter', 'Voter'), weighted && el('th.num', 'Debt'), el('th.num', 'Weight'),
         candidates.map((c) => el(`th.cand${isWinner(c) ? '.won' : ''}`, { title: c.title, scope: 'col' }, cover(c), el('span', c.title))))),
-      el('tbody', ballots.map((bl) => el('tr',
+      el('tbody', ballots.map((bl) => el('tr', parts ? { ...hoverable(String(bl.member_id)), style: `--vc:${colors[String(bl.member_id)]}` } : {},
         el('th.voter', { scope: 'row', title: bl.name }, who(bl.name), ballotAction && ballotAction(bl)),
         weighted && el('td.num', fmt(r.debts?.[bl.member_id])),
         el('td.num', fmt(r.weights[bl.member_id])),

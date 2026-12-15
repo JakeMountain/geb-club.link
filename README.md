@@ -62,10 +62,11 @@ Pages are plain HTML with a module script; there is no build step for local dev.
 | `public/members/schedule.js` | Reading schedule: splitting a page count into weekly sections, month calendars. |
 | `src/schedule.js` | Checks a reading schedule before it is saved. |
 | `src/progress.js` | Reading progress: checks a hand-entered page or percent, and reads a member's public Goodreads status updates page (opt-in on `/members/me#account`) for the current book. Results are cached in D1 `reading_progress` for 3 hours. |
+| `src/links.js` | Checks Goodreads and StoryGraph links (profiles, nominated and want-to-read books) against the allowed hosts. |
 | `src/tally.js` | Vote counting: debt-weighted STAR and plain STAR, and each member's debt after every election. |
 | `src/auth.js` | Club password cookie, member accounts, password hashing. |
 | `db/schema.sql` | Database schema. `db/migrations/` holds changes already applied to the live database. |
-| `db/book_media.sql` | Cover image source and StoryGraph link for each book read. Re-runnable. |
+| `db/book_media.sql` | Cover image source and StoryGraph and Goodreads links for each book read. Re-runnable. A book without a link gets a search link. |
 | `db/tags.sql` | Starting tags for the books read (members add more on `/members/almanac`). |
 | `public/triplet.js` | The trip-let in the top bar: a block whose shadows spell G, E and B. |
 | `public/palette.js` | Main colors of each cover, for the home page shelf and the almanac. |

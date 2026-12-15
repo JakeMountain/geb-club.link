@@ -45,12 +45,31 @@ export function thumb(url, cls = 'thumb') {
 
 export function bookLinks(b) {
   const q = encodeURIComponent([b.title, b.author].filter(Boolean).join(' '));
-  // Search by title + author: Open Library's first ISBN is often a foreign edition.
+  // The book's own page when we have it; otherwise search by title + author (Open Library's first ISBN
+  // is often a foreign edition).
   return el('div.links',
-    el('a', { href: `https://www.goodreads.com/search?q=${q}`, target: '_blank', rel: 'noopener' }, 'Goodreads'),
+    el('a', { href: b.goodreads_url || `https://www.goodreads.com/search?q=${q}`, target: '_blank', rel: 'noopener' }, 'Goodreads'),
     el('a', { href: b.storygraph_url || `https://app.thestorygraph.com/browse?search_term=${q}`, target: '_blank', rel: 'noopener' }, 'StoryGraph'),
     el('a', { href: `https://www.amazon.com/s?k=${q}&i=stripbooks`, target: '_blank', rel: 'noopener' }, 'Amazon'),
     b.ol_key && el('a', { href: `https://openlibrary.org${b.ol_key}`, target: '_blank', rel: 'noopener' }, 'Open Library'));
+}
+
+/** "Links" form to paste a book's Goodreads and StoryGraph pages. save({goodreads_url, storygraph_url}) then reloads. */
+let linkForms = 0;
+export function linkEditor(b, save) {
+  const key = `bl-${++linkForms}`;
+  const gr = el('input', { id: `${key}-gr`, type: 'url', value: b.goodreads_url ?? '', placeholder: 'https://www.goodreads.com/book/show/…', style: 'width:100%' });
+  const sg = el('input', { id: `${key}-sg`, type: 'url', value: b.storygraph_url ?? '', placeholder: 'https://app.thestorygraph.com/books/…', style: 'width:100%' });
+  const msg = el('p.small.error', { role: 'alert' });
+  const form = el('form',
+    el('label', { htmlFor: `${key}-gr` }, 'Goodreads page'), gr,
+    el('label', { htmlFor: `${key}-sg` }, 'StoryGraph page'), sg,
+    el('p', el('button', 'Save')), msg);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await save({ goodreads_url: gr.value, storygraph_url: sg.value }); } catch (err) { msg.textContent = err.message; }
+  });
+  return el('details', el('summary.small', 'Links'), form);
 }
 
 export function bookCard(b, extra = []) {

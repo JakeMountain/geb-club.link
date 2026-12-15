@@ -34,7 +34,7 @@ details.h2h > summary h2 { display: inline; }
 </nav></header>
 <main id="main"><p class="muted">Loading…</p></main>
 <script type="module">
-import { api, el, fmt, pill, bookCard, bookSearch, getMe, who, thumb, coverUrl } from './app.js';
+import { api, el, fmt, pill, bookCard, bookSearch, linkEditor, getMe, who, thumb, coverUrl } from './app.js';
 import { analyze, copelandScore } from './condorcet.js';
 import { contributions, voterColors } from './contrib.js';
 
@@ -72,6 +72,12 @@ const action = (label, fn, cls = '') => el(`button${cls}`, { type: 'button', onc
 const signInLink = () => el('p', el('a', { href: '/members/' }, 'Sign in'), ' to take part.');
 
 const admin = () => !!me?.is_admin;
+
+// The nominator or an admin: paste the book's Goodreads and StoryGraph pages.
+const editLinks = (c) => (admin() || (me && c.nominator_id === me.id)) && linkEditor(c, async (links) => {
+  await api(`/api/elections/${id}/candidates/${c.id}`, { method: 'PATCH', body: links });
+  await load();
+});
 const memberSelect = (selectedId, attrs = {}) => el('select', attrs,
   el('option', { value: '' }, 'Nobody'),
   members.map((m) => el('option', { value: m.id, selected: m.id === selectedId }, m.name)));
@@ -130,6 +136,7 @@ function nominating(e, candidates) {
     candidates.length ? myOrder(e, candidates).map((c) => el('div.card', bookCard(c, [
       c.nominator && el('div.small.muted', `Nominated by ${c.nominator}`),
       me && action('Remove', () => confirm(`Remove ${c.title}?`) && api(`/api/elections/${id}/candidates/${c.id}`, { method: 'DELETE' }), '.link.small'),
+      editLinks(c),
       admin() && editBook(c),
     ]))) : el('p.muted', 'None'),
   ];
@@ -209,6 +216,7 @@ async function voting(e, candidates, ballots, live, debtWeights, revealed) {
         [0, 1, 2, 3, 4, 5].map((s) => el('label',
           el('input', { type: 'radio', name: `c${c.id}`, value: s, checked: scores?.[c.id] === s, required: true, disabled: revealed }),
           el('span', s)))),
+      editLinks(c),
       admin() && editBook(c),
     ]))),
     msg,

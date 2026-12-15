@@ -37,7 +37,7 @@ Members:
 |---|---|
 | `/members/` | Sign in or create an account, member list with debt and weight, history with notes. |
 | `/members/current` | Current book with members' reading progress (signed in only), its reading schedule and calendar (any signed-in member can edit it), and all elections. |
-| `/members/election?id=` | One election: nominate, vote, results. Unsent ballot picks are kept in the browser until submitted. Once you have voted you see the count so far, without anyone's ballot. A collapsed "Head to head" section at the end (wherever the ballots are shown) has every pairwise matchup and the Condorcet methods' picks, debt-weighted or one vote each, from all books or the Smith or Schwartz set. |
+| `/members/election?id=` | One election: nominate, vote, results. Unsent ballot picks are kept in the browser until submitted. While voting is open, the count so far is behind "Show results" (for members who voted, without anyone's ballot; for admins, with them). Viewing it makes your ballot final. A collapsed "Head to head" section at the end (wherever the ballots are shown) has every pairwise matchup and the Condorcet methods' picks, debt-weighted or one vote each, from all books or the Smith or Schwartz set. |
 | `/members/book?id=` | One book: notes, who favorited it, link to its election. |
 | `/members/member?id=` | One member: weight, debt after each election, tier list, notes, want to read. |
 | `/members/me` | Your own page, in two views: Books (tier list, favorite, want to read, notes) and Account (profile, password, export). `/members/me#account` opens the second. |

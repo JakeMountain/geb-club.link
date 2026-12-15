@@ -47,7 +47,7 @@ async function load() {
   const [data, ms, m] = await Promise.all([api(`/api/elections/${id}`), api('/api/members'), getMe()]);
   members = ms;
   me = m;
-  const { election: e, candidates, ballots, methods, live, book, debtWeights } = data;
+  const { election: e, candidates, ballots, methods, live, book, debtWeights, revealed } = data;
   document.title = `${e.title} · GEB Club`;
   const head = [
     el('p.small.back', el('a', { href: '/members/current' }, '← All elections')),
@@ -59,7 +59,7 @@ async function load() {
       }, '.link.small')]),
   ];
   const body = e.status === 'nominating' ? nominating(e, candidates)
-    : e.status === 'voting' ? await voting(e, candidates, ballots, live, debtWeights)
+    : e.status === 'voting' ? await voting(e, candidates, ballots, live, debtWeights, revealed)
     : results(e, candidates, ballots, book, debtWeights);
   main.replaceChildren(...[...head, ...body].flat(Infinity).filter((n) => n != null && n !== false && n !== ''));
 }
@@ -183,7 +183,7 @@ function nominating(e, candidates) {
 }
 
 // ---------------------------------------------------------------- voting
-async function voting(e, candidates, ballots, live, debtWeights) {
+async function voting(e, candidates, ballots, live, debtWeights, revealed) {
   const voted = new Set(ballots.map((b) => String(b.member_id)));
   const votedList = [
     el('h2', `Voted (${ballots.length})`),
@@ -198,7 +198,7 @@ async function voting(e, candidates, ballots, live, debtWeights) {
   const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT)); } catch { return null; } })();
   const clearDraft = () => { try { localStorage.removeItem(DRAFT); } catch {} };
   const valid = (v) => Number.isInteger(v) && v >= 0 && v <= 5;
-  const unsent = draft && candidates.some((c) => valid(draft[c.id]) && draft[c.id] !== cast?.[c.id]);
+  const unsent = !revealed && draft && candidates.some((c) => valid(draft[c.id]) && draft[c.id] !== cast?.[c.id]);
   const scores = unsent ? { ...cast, ...Object.fromEntries(candidates.filter((c) => valid(draft[c.id])).map((c) => [c.id, draft[c.id]])) } : cast;
   const msg = el('p.small.error', { role: 'alert' });
   const count = el('span.count.small.muted', { role: 'status' });
@@ -207,12 +207,12 @@ async function voting(e, candidates, ballots, live, debtWeights) {
       c.nominator && el('div.small.muted', `Nominated by ${c.nominator}`),
       el('div.scores', { role: 'radiogroup', 'aria-label': `Score for ${c.title}` },
         [0, 1, 2, 3, 4, 5].map((s) => el('label',
-          el('input', { type: 'radio', name: `c${c.id}`, value: s, checked: scores?.[c.id] === s, required: true }),
+          el('input', { type: 'radio', name: `c${c.id}`, value: s, checked: scores?.[c.id] === s, required: true, disabled: revealed }),
           el('span', s)))),
       admin() && editBook(c),
     ]))),
     msg,
-    el('div.ballot-bar', el('button', cast ? 'Update ballot' : 'Submit ballot'),
+    !revealed && el('div.ballot-bar', el('button', cast ? 'Update ballot' : 'Submit ballot'),
       cast && action('Withdraw', async () => {
         if (!confirm('Withdraw your ballot?')) return;
         await api(`/api/elections/${id}/ballot`, { method: 'DELETE' });
@@ -226,7 +226,7 @@ async function voting(e, candidates, ballots, live, debtWeights) {
     count.textContent = `${n} / ${candidates.length}${changed ? ' · not submitted' : ''}`;
   };
   form.addEventListener('change', () => { try { localStorage.setItem(DRAFT, JSON.stringify(picks())); } catch {} tick(); });
-  tick();
+  if (!revealed) tick();
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const fd = new FormData(form);
@@ -238,12 +238,25 @@ async function voting(e, candidates, ballots, live, debtWeights) {
     } catch (err) { msg.textContent = err.message; }
   });
 
+  // Opening the count is one way, so ask first.
+  const showResults = !revealed && (cast || admin()) && ballots.length > 0 && candidates.length > 0
+    && el('div.actions', action('Show results', async () => {
+      const warning = cast
+        ? `Are you sure? You can't update your ballot after you view the results.${count.textContent.includes('not submitted') ? ' Your unsubmitted changes will be lost.' : ''}`
+        : "Are you sure? You haven't voted, and you can't vote after you view the results.";
+      if (!confirm(warning)) return;
+      await api(`/api/elections/${id}/reveal`, { method: 'POST', body: {} });
+      clearDraft();
+    }, '.secondary'));
+
   return [
     el('h2', 'Ballot'),
+    revealed && el('p.small.muted', 'You have viewed the results, so your ballot is final.'),
     el('p.small', 'Voting as ', el('strong', who(me.name)), cast ? el('span.ok', ' · voted') : ''),
     form,
     ...votedList,
-    admin() && [el('h2', 'Count so far'),
+    showResults,
+    revealed && admin() && [el('h2', 'Count so far'),
       live ? tallyView(e, candidates, ballots, live, live.winner, 'Winning now',
         (bl) => action('Remove', () => confirm(`Remove ${bl.name}'s ballot?`) && api(`/api/elections/${id}/ballots/${bl.member_id}`, { method: 'DELETE' }), '.link.small'))
         : el('p.muted', 'No ballots yet'),
@@ -342,8 +355,8 @@ const hoverable = (voter) => ({
 });
 
 // The count: winner, scoring round, runoff and every ballot. Used for closed elections, and for
-// admins while voting is open (ballotAction adds a control to each ballot row). With ballots null
-// (members who have voted, while voting is open) the ballot table is left out.
+// admins who have viewed the results while voting is open (ballotAction adds a control to each ballot row). With ballots null
+// (members who voted and viewed the results, while voting is open) the ballot table is left out.
 function tallyView(e, candidates, ballots, r, winnerId, winnerLabel, ballotAction) {
   const byId = Object.fromEntries(candidates.map((c) => [String(c.id), c]));
   const title = (cid) => byId[cid]?.title ?? '?';

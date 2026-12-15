@@ -1,4 +1,5 @@
 -- GEB club schema (Cloudflare D1 / SQLite)
+DROP TABLE IF EXISTS result_views;
 DROP TABLE IF EXISTS reading_progress;
 DROP TABLE IF EXISTS reading_sections;
 DROP TABLE IF EXISTS prints;
@@ -76,6 +77,14 @@ CREATE TABLE ballots (
   member_id INTEGER NOT NULL REFERENCES members(id),
   scores TEXT NOT NULL, -- JSON {candidateId: 0..5}
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (election_id, member_id)
+);
+
+-- members who viewed the count while voting was open; their ballot can no longer change
+CREATE TABLE result_views (
+  election_id INTEGER NOT NULL REFERENCES elections(id) ON DELETE CASCADE,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  viewed_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (election_id, member_id)
 );
 

@@ -84,6 +84,11 @@ async function startState(db) {
   return { founders, seeds };
 }
 
+// Whether a member has opened the count while voting was still open, which makes their vote final.
+const hasRevealed = async (db, electionId, memberId) =>
+  !!(await db.prepare('SELECT 1 FROM result_views WHERE election_id = ? AND member_id = ?').bind(electionId, memberId).first());
+const FINAL = () => bad('you have viewed the results, so your ballot is final', 403);
+
 // ------------------------------------------------------------ routes
 
 const routes = [];
@@ -533,18 +538,20 @@ route('GET', '/api/elections/:id', async ({ db, params, me }) => {
   if (!e) return bad('no such election', 404);
   const candidates = await candidatesOf(db, e.id);
   const ballots = await ballotsOf(db, e.id);
-  // While voting is open, show who has voted but not how, except to admins, who also get the count so far.
-  // Members who have voted get the standings so far, without anyone's ballot, weight or debt.
+  // While voting is open, show who has voted but not how. The count so far is only sent to someone who
+  // has chosen to view it: admins then get every ballot, members who voted get the standings without
+  // anyone's ballot, weight or debt.
+  const revealed = e.status === 'voting' && !!me && await hasRevealed(db, e.id, me.id);
   const admin = isAdmin(me);
   const hasVoted = !!me && ballots.some((b) => b.member_id === me.id);
-  const shown = e.status === 'closed' || admin ? ballots : ballots.map(({ member_id, name, updated_at }) => ({ member_id, name, updated_at }));
-  const counting = (admin || hasVoted) && e.status === 'voting' && ballots.length && candidates.length;
+  const shown = e.status === 'closed' || (admin && revealed) ? ballots : ballots.map(({ member_id, name, updated_at }) => ({ member_id, name, updated_at }));
+  const counting = (admin || hasVoted) && revealed && ballots.length && candidates.length;
   const live = counting ? (admin ? await count(db, e) : standings(await count(db, e))) : null;
   const book = e.status === 'closed' ? await db.prepare('SELECT id, position, title FROM books_read WHERE election_id = ?').bind(e.id).first() : null;
   // Whoever sees the ballots also gets each voter's debt weight, for the head-to-head view's
   // weighting switch: the weights the count used, or for a plain STAR election the ones it would have.
-  const debtWeights = e.status === 'closed' || (admin && e.status === 'voting') ? await debtWeightsFor(db, e, ballots, live) : null;
-  return json({ election: e, methods: METHODS, candidates, ballots: shown, live, book, debtWeights });
+  const debtWeights = e.status === 'closed' || (admin && revealed) ? await debtWeightsFor(db, e, ballots, live) : null;
+  return json({ election: e, methods: METHODS, candidates, ballots: shown, live, book, debtWeights, revealed });
 });
 
 route('PATCH', '/api/elections/:id', async ({ db, params, body }) => {
@@ -566,6 +573,7 @@ route('DELETE', '/api/elections/:id', async ({ db, params }) => {
   if (e.status === 'closed') return bad('closed elections are part of the debt history and cannot be deleted');
   await db.batch([
     db.prepare('DELETE FROM ballots WHERE election_id = ?').bind(e.id),
+    db.prepare('DELETE FROM result_views WHERE election_id = ?').bind(e.id),
     db.prepare('DELETE FROM candidates WHERE election_id = ?').bind(e.id),
     db.prepare('DELETE FROM elections WHERE id = ?').bind(e.id),
   ]);
@@ -636,6 +644,7 @@ route('PUT', '/api/elections/:id/ballot', async ({ db, params, body, me }) => {
   const e = await getElection(db, params.id);
   if (!e) return bad('no such election', 404);
   if (e.status !== 'voting') return bad('voting is not open');
+  if (await hasRevealed(db, e.id, me.id)) return FINAL();
   const cands = await candidatesOf(db, e.id);
   const scores = {};
   for (const c of cands) {
@@ -652,7 +661,19 @@ route('PUT', '/api/elections/:id/ballot', async ({ db, params, body, me }) => {
 route('DELETE', '/api/elections/:id/ballot', async ({ db, params, me }) => {
   const e = await getElection(db, params.id);
   if (e?.status !== 'voting') return bad('voting is not open');
+  if (await hasRevealed(db, e.id, me.id)) return FINAL();
   await db.prepare('DELETE FROM ballots WHERE election_id = ? AND member_id = ?').bind(params.id, me.id).run();
+  return json({ ok: true });
+});
+
+// View the count while voting is open. One way: afterwards your ballot can't be added, changed or withdrawn.
+route('POST', '/api/elections/:id/reveal', async ({ db, params, me }) => {
+  const e = await getElection(db, params.id);
+  if (!e) return bad('no such election', 404);
+  if (e.status !== 'voting') return bad('voting is not open');
+  const voted = await db.prepare('SELECT 1 FROM ballots WHERE election_id = ? AND member_id = ?').bind(e.id, me.id).first();
+  if (!voted && !isAdmin(me)) return bad('vote first', 403);
+  await db.prepare('INSERT OR IGNORE INTO result_views (election_id, member_id) VALUES (?, ?)').bind(e.id, me.id).run();
   return json({ ok: true });
 });
 

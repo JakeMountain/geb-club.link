@@ -55,6 +55,24 @@ function debtChart(steps, W) {
   return svg;
 }
 
+// Admins only: a one-time link for this member to set a new password.
+function resetSection(m) {
+  const out = el('div'), msg = el('p.error.small', { role: 'alert' });
+  const make = async () => {
+    msg.textContent = '';
+    try {
+      const r = await api(`/api/members/${m.id}/reset-link`, { method: 'POST' });
+      const link = el('input', { value: r.url, readOnly: true, style: 'width:100%', onfocus: (e) => e.target.select() });
+      const until = new Date(r.expires_at.replace(' ', 'T') + 'Z').toLocaleString();
+      out.replaceChildren(
+        el('div.row', el('div', link), el('button', { type: 'button', onclick: (e) => navigator.clipboard.writeText(r.url).then(() => { e.target.textContent = 'Copied'; }) }, 'Copy')),
+        el('p.muted.small', `Works once, until ${until}. Send it to them by Discord DM.`));
+    } catch (err) { msg.textContent = err.message; }
+  };
+  out.append(el('button.secondary', { type: 'button', onclick: make }, 'Make password reset link'));
+  return [el('h2', 'Password reset'), out, msg];
+}
+
 async function load() {
   const [{ member: m, tiers, notes, wantToRead, debtHistory }, me, { members: standings }] = await Promise.all([api(`/api/members/${id}`), getMe(), api('/api/standings')]);
   const st = standings.find((x) => x.id === m.id);
@@ -85,6 +103,7 @@ async function load() {
       el('p.small.note', n.note))))),
     el('h2', `Want to read (${wantToRead.length})`),
     wantToRead.length ? wantToRead.map((b) => el('div.card', bookCard(b))) : el('p.muted', 'None'),
+    me?.is_admin && me.id !== m.id ? resetSection(m) : '',
   ].flat(Infinity).filter((n) => n != null && n !== ''));
 }
 

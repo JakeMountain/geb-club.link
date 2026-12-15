@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Reset password · GEB Club</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.svg">
+</head>
+<body>
+<header class="site"><nav>
+  <a class="brand" href="/" aria-label="GEB Club"><canvas aria-hidden="true"></canvas></a>
+  <a href="/history">History</a>
+  <a href="/members/">Members</a>
+</nav></header>
+<main id="main">
+  <h1>Reset password</h1>
+  <div id="box"></div>
+</main>
+<script type="module">
+import { api, el, who } from './app.js';
+
+const token = new URLSearchParams(location.search).get('token');
+const box = document.getElementById('box');
+
+if (!token) {
+  box.replaceChildren(el('p', 'This link is missing its token. Ask an admin for a new one.'));
+} else {
+  const pw = el('input', { type: 'password', id: 'pw-new', autocomplete: 'new-password', required: true, style: 'width:100%' });
+  const msg = el('p.error.small', { role: 'alert' });
+  const form = el('form',
+    el('div.row', el('div', el('label', { htmlFor: 'pw-new' }, 'New password'), pw), el('button', 'Save')),
+    msg);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    msg.textContent = '';
+    try {
+      const { me } = await api('/api/accounts/reset', { method: 'POST', body: { token, password: pw.value } });
+      history.replaceState(null, '', location.pathname);
+      dispatchEvent(new CustomEvent('geb:account', { detail: me }));
+      box.replaceChildren(el('p', 'Password saved. Signed in as ', el('strong', who(me.name)), '. ', el('a', { href: '/members/me' }, 'My page')));
+    } catch (err) { msg.textContent = err.message; }
+  });
+  box.replaceChildren(form);
+}
+</script>
+<script src="/nav.js" defer></script>
+</body>
+</html>

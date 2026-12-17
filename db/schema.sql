@@ -44,7 +44,8 @@ CREATE TABLE books_read (
   notes TEXT,
   election_id INTEGER REFERENCES elections(id) ON DELETE SET NULL,
   storygraph_url TEXT, -- official StoryGraph book page
-  cover_url TEXT
+  cover_url TEXT,
+  goodreads_url TEXT   -- official Goodreads book page
 );
 
 CREATE TABLE elections (
@@ -69,7 +70,9 @@ CREATE TABLE candidates (
   isbn TEXT,
   year INTEGER,
   pitch TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  storygraph_url TEXT, -- book pages, set by the nominator or an admin
+  goodreads_url TEXT
 );
 
 CREATE TABLE ballots (
@@ -96,7 +99,9 @@ CREATE TABLE want_to_read (
   ol_key TEXT,
   cover_id INTEGER,
   year INTEGER,
-  added_at TEXT NOT NULL DEFAULT (datetime('now'))
+  added_at TEXT NOT NULL DEFAULT (datetime('now')),
+  storygraph_url TEXT, -- book pages, set by the member
+  goodreads_url TEXT
 );
 CREATE INDEX want_to_read_member ON want_to_read (member_id);
 

@@ -386,6 +386,7 @@ ol.books .pos { color: var(--muted); font-variant-numeric: tabular-nums; min-wid
 
 /* keep the line breaks members type into a pitch or note */
 .pitch { white-space: pre-line; }
+.pitch a { overflow-wrap: anywhere; }
 .note { white-space: pre-wrap; margin: .4rem 0 0; }
 
 /* hover notes on charts */

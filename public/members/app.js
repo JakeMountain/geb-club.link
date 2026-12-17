@@ -53,6 +53,34 @@ export function bookLinks(b) {
     b.ol_key && el('a', { href: `https://openlibrary.org${b.ol_key}`, target: '_blank', rel: 'noopener' }, 'Open Library'));
 }
 
+/** Split text into plain strings and {href, text} for each http(s) URL in it. */
+export function linkParts(text) {
+  const s = String(text ?? '');
+  const parts = [];
+  let last = 0;
+  for (const m of s.matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+    let url = m[0];
+    // Leave sentence punctuation and an unmatched closing bracket outside the link.
+    for (;;) {
+      if (/[.,;:!?'*]$/.test(url)) url = url.slice(0, -1);
+      else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+      else break;
+    }
+    let href;
+    try { href = new URL(url); } catch { continue; }
+    if (href.protocol !== 'http:' && href.protocol !== 'https:') continue;
+    if (m.index > last) parts.push(s.slice(last, m.index));
+    parts.push({ href: href.href, text: url });
+    last = m.index + url.length;
+  }
+  if (last < s.length) parts.push(s.slice(last));
+  return parts;
+}
+
+/** Text with its URLs as links that open in a new tab. */
+export const linkify = (text) => linkParts(text).map((p) => (typeof p === 'string' ? p
+  : el('a', { href: p.href, target: '_blank', rel: 'noopener noreferrer' }, p.text)));
+
 export function bookCard(b, extra = []) {
   const img = b.cover_url || coverUrl(b.cover_id);
   return el('div.book',
@@ -60,7 +88,7 @@ export function bookCard(b, extra = []) {
     el('div.meta',
       el('div.title', b.title, b.year ? el('span.muted', ` (${b.year})`) : ''),
       b.author && el('div.muted', b.author),
-      b.pitch && el('p.small.pitch', b.pitch),
+      b.pitch && el('p.small.pitch', linkify(b.pitch)),
       bookLinks(b),
       extra));
 }

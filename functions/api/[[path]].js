@@ -1,5 +1,6 @@
 // All API routes. Auth is enforced in functions/_middleware.js.
-import { passwordMatches, loginCookie, logoutCookie, hashPassword, verifyPassword, accountCookie, accountLogoutCookie, currentAccount } from '../../src/auth.js';
+import { passwordMatches, loginCookie, logoutCookie, hashPassword, verifyPassword, accountCookie, accountLogoutCookie, currentAccount,
+  RESET_HOURS, newResetToken, isResetToken, resetTokenHash } from '../../src/auth.js';
 import { METHODS, DEBT_PARAMS, replay, trace, tally, debtsFor, weightsFor, attendance, standings } from '../../src/tally.js';
 import { cleanSchedule } from '../../src/schedule.js';
 import { cleanProgress, goodreadsUserId, goodreadsFeedUrl, parseUpdates, latestFor } from '../../src/progress.js';
@@ -153,6 +154,32 @@ route('POST', '/api/accounts/login', async ({ env, db, body }) => {
 });
 
 route('POST', '/api/accounts/logout', () => json({ ok: true }, 200, { 'Set-Cookie': accountLogoutCookie }));
+
+// Admins make a one-time password reset link for a member, to send them by hand.
+// A new link replaces the member's earlier ones.
+route('POST', '/api/members/:id/reset-link', async ({ db, me, params, url }) => {
+  if (!isAdmin(me)) return ADMINS_ONLY();
+  const id = Number(params.id);
+  if (!(await memberExists(db, id))) return bad('no such member', 404);
+  const token = newResetToken();
+  await db.prepare('DELETE FROM password_resets WHERE member_id = ?').bind(id).run();
+  const r = await db.prepare(`INSERT INTO password_resets (token_hash, member_id, created_by, expires_at)
+    VALUES (?, ?, ?, datetime('now', '+${RESET_HOURS} hours')) RETURNING expires_at`).bind(await resetTokenHash(token), id, me.id).first();
+  return json({ url: `${url.origin}/members/reset?token=${token}`, expires_at: r.expires_at }, 201);
+});
+
+// Opening a reset link: set a new password and sign in. The link is used up.
+route('POST', '/api/accounts/reset', async ({ env, db, body }) => {
+  const pw = typeof body.password === 'string' ? body.password : '';
+  if (!pw) return bad('enter a new password');
+  const r = isResetToken(body.token) && await db.prepare(`DELETE FROM password_resets WHERE token_hash = ? AND expires_at > datetime('now')
+    RETURNING member_id`).bind(await resetTokenHash(body.token)).first();
+  if (!r) return bad('this link has expired or was already used', 403);
+  const { salt, hash } = await hashPassword(pw);
+  const m = await db.prepare('UPDATE members SET pw_hash = ?, pw_salt = ? WHERE id = ? RETURNING *').bind(hash, salt, r.member_id).first();
+  if (!m) return bad('no such account', 404);
+  return json({ me: publicMember(m) }, 200, { 'Set-Cookie': await accountCookie(env, m) });
+});
 
 // Update your own first name / Discord handle, and/or password ('' removes it).
 route('PATCH', '/api/me', async ({ env, db, me, body }) => {
@@ -739,7 +766,7 @@ route('POST', '/api/elections/:id/close', async ({ db, params, body }) => {
 
 // ------------------------------------------------------------ dispatch
 
-const ACCOUNTLESS = ['/api/login', '/api/logout', '/api/accounts', '/api/accounts/login', '/api/accounts/logout'];
+const ACCOUNTLESS = ['/api/login', '/api/logout', '/api/accounts', '/api/accounts/login', '/api/accounts/logout', '/api/accounts/reset'];
 
 export async function onRequest({ request, env }) {
   const url = new URL(request.url);

@@ -1,4 +1,5 @@
 -- GEB club schema (Cloudflare D1 / SQLite)
+DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS result_views;
 DROP TABLE IF EXISTS reading_progress;
 DROP TABLE IF EXISTS reading_sections;
@@ -89,6 +90,15 @@ CREATE TABLE result_views (
   member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   viewed_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (election_id, member_id)
+);
+
+-- one-time password reset links an admin makes for a member (/members/member); only the token's SHA-256 is kept
+CREATE TABLE password_resets (
+  token_hash TEXT PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  created_by INTEGER REFERENCES members(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
 );
 
 CREATE TABLE want_to_read (

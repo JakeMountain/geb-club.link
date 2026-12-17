@@ -65,6 +65,12 @@ export async function accountCookie(env, m) {
 
 export const accountLogoutCookie = `${ACCOUNT_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
 
+// Password reset links: a random token in the link, only its SHA-256 in the database.
+export const RESET_HOURS = 24;
+export const newResetToken = () => toHex(crypto.getRandomValues(new Uint8Array(32)));
+export const isResetToken = (t) => typeof t === 'string' && /^[0-9a-f]{64}$/.test(t);
+export const resetTokenHash = async (t) => toHex(await crypto.subtle.digest('SHA-256', enc.encode(t)));
+
 export async function currentAccount(request, env, db) {
   const m = (request.headers.get('Cookie') || '').match(new RegExp(`(?:^|;\\s*)${ACCOUNT_COOKIE}=(\\d+)\\.([0-9a-f]+)`));
   if (!m) return null;

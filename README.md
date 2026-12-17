@@ -39,7 +39,8 @@ Members:
 | `/members/current` | Current book with members' reading progress (signed in only), its reading schedule and calendar (any signed-in member can edit it), and all elections. |
 | `/members/election?id=` | One election: nominate, vote, results. Unsent ballot picks are kept in the browser until submitted. While voting is open, the count so far is behind "Show results" (for members who voted, without anyone's ballot; for admins, with them). Viewing it makes your ballot final. A collapsed "Head to head" section at the end (wherever the ballots are shown) has every pairwise matchup and the Condorcet methods' picks, debt-weighted or one vote each, from all books or the Smith or Schwartz set. |
 | `/members/book?id=` | One book: notes, who favorited it, link to its election. |
-| `/members/member?id=` | One member: weight, debt after each election, tier list, notes, want to read. |
+| `/members/member?id=` | One member: weight, debt after each election, tier list, notes, want to read. Admins can make a password reset link for the member here, to send them by Discord DM. |
+| `/members/reset?token=` | Set a new password from a reset link. A link works once, for 24 hours; a newer one replaces it. Only the token's hash is stored (D1 `password_resets`). |
 | `/members/me` | Your own page, in two views: Books (tier list, favorite, want to read, notes) and Account (profile, password, export). `/members/me#account` opens the second. |
 | `/members/tiers`, `/members/taste`, `/members/almanac`, `/members/gallery`, `/members/shame` | Club tier list, taste map, almanac, print gallery, hall of shame. |
 

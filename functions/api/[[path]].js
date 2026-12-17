@@ -4,6 +4,7 @@ import { passwordMatches, loginCookie, logoutCookie, hashPassword, verifyPasswor
 import { METHODS, DEBT_PARAMS, replay, trace, tally, debtsFor, weightsFor, attendance, standings } from '../../src/tally.js';
 import { cleanSchedule } from '../../src/schedule.js';
 import { cleanProgress, goodreadsUserId, goodreadsFeedUrl, parseUpdates, latestFor } from '../../src/progress.js';
+import { checkLink, checkLinks } from '../../src/links.js';
 
 const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers });
 const bad = (msg, status = 400) => json({ error: msg }, status);
@@ -111,7 +112,7 @@ route('POST', '/api/logout', () => {
 
 // Public: just the books, in order.
 route('GET', '/api/public/books', async ({ db }) =>
-  json(withCovers((await db.prepare('SELECT id, position, title, author, cover_url, storygraph_url FROM books_read ORDER BY position').all()).results)));
+  json(withCovers((await db.prepare('SELECT id, position, title, author, cover_url, storygraph_url, goodreads_url FROM books_read ORDER BY position').all()).results)));
 
 route('GET', '/api/books', async ({ db }) =>
   json(withCovers((await db.prepare('SELECT b.*, (SELECT COUNT(*) FROM book_notes n WHERE n.book_id = b.id) AS n_notes FROM books_read b ORDER BY position').all()).results)));
@@ -194,7 +195,7 @@ route('PATCH', '/api/me', async ({ env, db, me, body }) => {
   }
   for (const field of ['storygraph_url', 'goodreads_url']) {
     if (!(field in body)) continue;
-    const link = profileLink(field, body[field]);
+    const link = checkLink(field, body[field]);
     if (link.error) return bad(link.error);
     m = await db.prepare(`UPDATE members SET ${field} = ? WHERE id = ? RETURNING *`).bind(link.value, me.id).first();
   }
@@ -271,21 +272,6 @@ route('PUT', '/api/shame/votes', async ({ db, me, body }) => {
 
 // ------------------------------------------------------------ member center
 
-// Profile links must point at the real sites (also keeps javascript: URLs out).
-const LINK_HOSTS = {
-  storygraph_url: ['app.thestorygraph.com', 'thestorygraph.com'],
-  goodreads_url: ['www.goodreads.com', 'goodreads.com'],
-};
-function profileLink(field, v) {
-  const s = str(v, 300);
-  if (!s) return { value: null };
-  try {
-    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
-    if (u.protocol === 'https:' && LINK_HOSTS[field].includes(u.hostname)) return { value: u.toString() };
-  } catch {}
-  return { error: field === 'storygraph_url' ? 'StoryGraph link must be an app.thestorygraph.com URL' : 'Goodreads link must be a goodreads.com URL' };
-}
-
 route('GET', '/api/me/want-to-read', async ({ db, me }) => {
   if (!me) return SIGNED_OUT();
   return json((await db.prepare('SELECT * FROM want_to_read WHERE member_id = ? ORDER BY added_at DESC, id DESC').bind(me.id).all()).results);
@@ -294,11 +280,26 @@ route('GET', '/api/me/want-to-read', async ({ db, me }) => {
 route('POST', '/api/me/want-to-read', async ({ db, me, body }) => {
   const title = str(body.title, 200);
   if (!title) return bad('title required');
+  const links = checkLinks(body);
+  if (links.error) return bad(links.error);
   const int = (v) => (Number.isInteger(v) ? v : null);
-  const r = await db.prepare(`INSERT INTO want_to_read (member_id, title, author, ol_key, cover_id, year)
-    VALUES (?, ?, ?, ?, ?, ?) RETURNING *`).bind(me.id, title, str(body.author, 200) || null,
-    str(body.ol_key, 60) || null, int(body.cover_id), int(body.year)).first();
+  const r = await db.prepare(`INSERT INTO want_to_read (member_id, title, author, ol_key, cover_id, year, storygraph_url, goodreads_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(me.id, title, str(body.author, 200) || null,
+    str(body.ol_key, 60) || null, int(body.cover_id), int(body.year),
+    links.values.storygraph_url ?? null, links.values.goodreads_url ?? null).first();
   return json(r, 201);
+});
+
+// Set or clear the Goodreads and StoryGraph pages of a book on your list.
+route('PATCH', '/api/me/want-to-read/:wid', async ({ db, me, params, body }) => {
+  const links = checkLinks(body);
+  if (links.error) return bad(links.error);
+  const fields = Object.keys(links.values);
+  if (!fields.length) return bad('nothing to update');
+  const r = await db.prepare(`UPDATE want_to_read SET ${fields.map((f) => `${f} = ?`).join(', ')} WHERE id = ? AND member_id = ?`)
+    .bind(...fields.map((f) => links.values[f]), params.wid, me.id).run();
+  if (!r.meta.changes) return bad('no such book', 404);
+  return json({ ok: true });
 });
 
 route('DELETE', '/api/me/want-to-read/:wid', async ({ db, me, params }) => {
@@ -516,7 +517,7 @@ route('GET', '/api/members/:id', async ({ db, params }) => {
   if (!m) return bad('no such member', 404);
   const notes = (await db.prepare(`SELECT n.book_id, n.note, n.updated_at, b.position, b.title, b.author, b.cover_url
     FROM book_notes n JOIN books_read b ON b.id = n.book_id WHERE n.member_id = ? ORDER BY b.position`).bind(m.id).all()).results;
-  const wantToRead = (await db.prepare(`SELECT id, title, author, ol_key, cover_id, year, added_at FROM want_to_read
+  const wantToRead = (await db.prepare(`SELECT id, title, author, ol_key, cover_id, year, storygraph_url, goodreads_url, added_at FROM want_to_read
     WHERE member_id = ? ORDER BY added_at DESC, id DESC`).bind(m.id).all()).results;
   // debt and weight going into the first election, then after each one
   const history = await closedHistory(db);
@@ -621,21 +622,30 @@ route('POST', '/api/elections/:id/candidates', async ({ db, params, body, me }) 
     if (!(await memberExists(db, body.nominator_id))) return bad('no such member');
     nominator = body.nominator_id;
   }
-  const r = await db.prepare(`INSERT INTO candidates (election_id, title, author, nominator_id, ol_key, cover_id, isbn, year, pitch)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(e.id, title, str(body.author, 200) || null,
+  const links = checkLinks(body);
+  if (links.error) return bad(links.error);
+  const r = await db.prepare(`INSERT INTO candidates (election_id, title, author, nominator_id, ol_key, cover_id, isbn, year, pitch, storygraph_url, goodreads_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(e.id, title, str(body.author, 200) || null,
     nominator, str(body.ol_key, 60) || null, int(body.cover_id), str(body.isbn, 20) || null,
-    int(body.year), str(body.pitch, 1000) || null).first();
+    int(body.year), str(body.pitch, 1000) || null, links.values.storygraph_url ?? null, links.values.goodreads_url ?? null).first();
   return json(r, 201);
 });
 
 // Admins: fix a book's details or nominator. Ballots are keyed by candidate id, so votes carry over.
+// Whoever nominated a book can set its Goodreads and StoryGraph links, and nothing else.
 route('PATCH', '/api/elections/:id/candidates/:cid', async ({ db, params, body, me }) => {
-  if (!isAdmin(me)) return ADMINS_ONLY();
   const e = await getElection(db, params.id);
   if (!e) return bad('no such election', 404);
+  if (!isAdmin(me)) {
+    const c = await db.prepare('SELECT nominator_id FROM candidates WHERE id = ? AND election_id = ?').bind(params.cid, e.id).first();
+    if (!c || c.nominator_id !== me.id || Object.keys(body).some((k) => !['storygraph_url', 'goodreads_url'].includes(k))) return ADMINS_ONLY();
+  }
   if (e.status === 'closed') return bad('election is closed');
   const sets = [], vals = [];
   const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
+  const links = checkLinks(body);
+  if (links.error) return bad(links.error);
+  for (const [f, v] of Object.entries(links.values)) set(f, v);
   if ('title' in body) { const t = str(body.title, 200); if (!t) return bad('title required'); set('title', t); }
   for (const [f, max] of [['author', 200], ['pitch', 1000], ['isbn', 20], ['ol_key', 60]]) if (f in body) set(f, str(body[f], max) || null);
   for (const f of ['year', 'cover_id']) {
@@ -746,9 +756,9 @@ route('POST', '/api/elections/:id/close', async ({ db, params, body }) => {
   if (body.addToHistory !== false) {
     const nominator = winner.nominator_id
       ? (await db.prepare('SELECT name FROM members WHERE id = ?').bind(winner.nominator_id).first())?.name : null;
-    stmts.push(db.prepare(`INSERT INTO books_read (position, title, author, nominator, read_date, notes, election_id)
-      VALUES ((SELECT COALESCE(MAX(position), 0) + 1 FROM books_read), ?, ?, ?, strftime('%Y-%m', 'now'), ?, ?)`)
-      .bind(winner.title, winner.author, nominator, `${METHODS[e.method]}: "${e.title}"`, e.id));
+    stmts.push(db.prepare(`INSERT INTO books_read (position, title, author, nominator, read_date, notes, election_id, storygraph_url, goodreads_url)
+      VALUES ((SELECT COALESCE(MAX(position), 0) + 1 FROM books_read), ?, ?, ?, strftime('%Y-%m', 'now'), ?, ?, ?, ?)`)
+      .bind(winner.title, winner.author, nominator, `${METHODS[e.method]}: "${e.title}"`, e.id, winner.storygraph_url, winner.goodreads_url));
   }
   await db.batch(stmts);
   return json({ ok: true, winner: winner.title });

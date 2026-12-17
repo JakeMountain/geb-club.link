@@ -45,12 +45,59 @@ export function thumb(url, cls = 'thumb') {
 
 export function bookLinks(b) {
   const q = encodeURIComponent([b.title, b.author].filter(Boolean).join(' '));
-  // Search by title + author: Open Library's first ISBN is often a foreign edition.
+  // The book's own page when we have it; otherwise search by title + author (Open Library's first ISBN
+  // is often a foreign edition).
   return el('div.links',
-    el('a', { href: `https://www.goodreads.com/search?q=${q}`, target: '_blank', rel: 'noopener' }, 'Goodreads'),
+    el('a', { href: b.goodreads_url || `https://www.goodreads.com/search?q=${q}`, target: '_blank', rel: 'noopener' }, 'Goodreads'),
     el('a', { href: b.storygraph_url || `https://app.thestorygraph.com/browse?search_term=${q}`, target: '_blank', rel: 'noopener' }, 'StoryGraph'),
     el('a', { href: `https://www.amazon.com/s?k=${q}&i=stripbooks`, target: '_blank', rel: 'noopener' }, 'Amazon'),
     b.ol_key && el('a', { href: `https://openlibrary.org${b.ol_key}`, target: '_blank', rel: 'noopener' }, 'Open Library'));
+}
+
+/** Split text into plain strings and {href, text} for each http(s) URL in it. */
+export function linkParts(text) {
+  const s = String(text ?? '');
+  const parts = [];
+  let last = 0;
+  for (const m of s.matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+    let url = m[0];
+    // Leave sentence punctuation and an unmatched closing bracket outside the link.
+    for (;;) {
+      if (/[.,;:!?'*]$/.test(url)) url = url.slice(0, -1);
+      else if (url.endsWith(')') && url.split('(').length < url.split(')').length) url = url.slice(0, -1);
+      else break;
+    }
+    let href;
+    try { href = new URL(url); } catch { continue; }
+    if (href.protocol !== 'http:' && href.protocol !== 'https:') continue;
+    if (m.index > last) parts.push(s.slice(last, m.index));
+    parts.push({ href: href.href, text: url });
+    last = m.index + url.length;
+  }
+  if (last < s.length) parts.push(s.slice(last));
+  return parts;
+}
+
+/** Text with its URLs as links that open in a new tab. */
+export const linkify = (text) => linkParts(text).map((p) => (typeof p === 'string' ? p
+  : el('a', { href: p.href, target: '_blank', rel: 'noopener noreferrer' }, p.text)));
+
+/** "Links" form to paste a book's Goodreads and StoryGraph pages. save({goodreads_url, storygraph_url}) then reloads. */
+let linkForms = 0;
+export function linkEditor(b, save) {
+  const key = `bl-${++linkForms}`;
+  const gr = el('input', { id: `${key}-gr`, type: 'url', value: b.goodreads_url ?? '', placeholder: 'https://www.goodreads.com/book/show/…', style: 'width:100%' });
+  const sg = el('input', { id: `${key}-sg`, type: 'url', value: b.storygraph_url ?? '', placeholder: 'https://app.thestorygraph.com/books/…', style: 'width:100%' });
+  const msg = el('p.small.error', { role: 'alert' });
+  const form = el('form',
+    el('label', { htmlFor: `${key}-gr` }, 'Goodreads page'), gr,
+    el('label', { htmlFor: `${key}-sg` }, 'StoryGraph page'), sg,
+    el('p', el('button', 'Save')), msg);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try { await save({ goodreads_url: gr.value, storygraph_url: sg.value }); } catch (err) { msg.textContent = err.message; }
+  });
+  return el('details', el('summary.small', 'Links'), form);
 }
 
 export function bookCard(b, extra = []) {
@@ -60,7 +107,7 @@ export function bookCard(b, extra = []) {
     el('div.meta',
       el('div.title', b.title, b.year ? el('span.muted', ` (${b.year})`) : ''),
       b.author && el('div.muted', b.author),
-      b.pitch && el('p.small.pitch', b.pitch),
+      b.pitch && el('p.small.pitch', linkify(b.pitch)),
       bookLinks(b),
       extra));
 }

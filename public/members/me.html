@@ -15,7 +15,7 @@
 </nav></header>
 <main id="main"><p class="muted">Loading…</p></main>
 <script type="module">
-import { api, el, bookCard, bookSearch, getMe, tierEditor, thumb, who } from './app.js';
+import { api, el, bookCard, bookSearch, linkEditor, getMe, tierEditor, thumb, who } from './app.js';
 
 const main = document.getElementById('main');
 let me = null;
@@ -94,6 +94,7 @@ async function wantSection() {
       el('button.link.small', { type: 'button', onclick: async () => {
         await api(`/api/me/want-to-read/${b.id}`, { method: 'DELETE' }); render();
       } }, 'Remove'),
+      linkEditor(b, async (links) => { await api(`/api/me/want-to-read/${b.id}`, { method: 'PATCH', body: links }); render(); }),
     ]))) : [el('p.muted', 'Empty')]));
   };
   const msg = errorLine();

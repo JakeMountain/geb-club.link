@@ -26,14 +26,27 @@ UPDATE books_read SET cover_url = 'https://covers.openlibrary.org/b/id/415115-L.
 UPDATE books_read SET cover_url = 'https://covers.openlibrary.org/b/id/10226290-L.jpg', storygraph_url = 'https://app.thestorygraph.com/books/a4f97770-d661-4687-944e-89e02077190d' WHERE position = 22; -- Piranesi
 UPDATE books_read SET cover_url = '/cover-files/the-end-of-everything.webp', storygraph_url = 'https://app.thestorygraph.com/books/2fd37525-9dd5-424f-8001-4b4fcb2e017e' WHERE position = 23; -- The End of Everything
 
--- Official Goodreads pages. A book without a line here links to a Goodreads search instead.
+-- Official Goodreads pages.
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/24113' WHERE position = 1; -- Gödel, Escher, Bach
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/23444482' WHERE position = 2; -- The Traitor Baru Cormorant
-UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/23168817' WHERE position = 4; -- The Sympathizer
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/37424706' WHERE position = 3; -- The Art of Gathering
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/23168277' WHERE position = 4; -- The Sympathizer
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/54304028' WHERE position = 5; -- Hunt, Gather, Parent
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/1808064' WHERE position = 6; -- The Dragon Never Sleeps
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/54736620' WHERE position = 7; -- Ask Iwata
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/232443525' WHERE position = 8; -- Book of Numbers
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/241899' WHERE position = 9; -- Old Path White Clouds
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/11250317' WHERE position = 10; -- The Song of Achilles
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/60714999' WHERE position = 11; -- The Serpent & the Wings of Night
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/126133971' WHERE position = 12; -- Gender/Fucking
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/37794149' WHERE position = 13; -- A Memory Called Empire
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/215012994' WHERE position = 14; -- The Gospel in Brief
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/18423' WHERE position = 15; -- The Left Hand of Darkness
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/216443' WHERE position = 16; -- Heir to the Empire
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/214490408' WHERE position = 17; -- House of Huawei
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/20613582' WHERE position = 18; -- 10:04
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/7815' WHERE position = 19; -- The Year of Magical Thinking
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/17333324' WHERE position = 20; -- Ancillary Justice
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/64895' WHERE position = 21; -- Cod
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/50202953' WHERE position = 22; -- Piranesi
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/52767659' WHERE position = 23; -- The End of Everything

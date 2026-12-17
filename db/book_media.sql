@@ -49,4 +49,4 @@ UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/7815'
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/17333324' WHERE position = 20; -- Ancillary Justice
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/64895' WHERE position = 21; -- Cod
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/50202953' WHERE position = 22; -- Piranesi
-UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/52767659' WHERE position = 23; -- The End of Everything
+UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/241835818' WHERE position = 23; -- The End of Everything

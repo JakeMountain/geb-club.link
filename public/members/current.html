@@ -197,15 +197,13 @@ function currentBook(book) {
   ];
 }
 
-async function loadElections(box, methodSelect) {
-  const { elections, methods } = await api('/api/elections');
-  methodSelect.append(...Object.entries(methods).map(([k, v]) => el('option', { value: k }, v)));
-  if (!elections.length) { box.replaceChildren(el('p.muted', 'None')); return; }
-  box.replaceChildren(...elections.map((e) => el('a.card', { href: `/members/election?id=${e.id}` },
+function electionList(elections, methods) {
+  if (!elections.length) return [el('p.muted', 'None')];
+  return elections.map((e) => el('a.card', { href: `/members/election?id=${e.id}` },
     el('div', { style: 'display:flex; justify-content:space-between; gap:.8rem; align-items:baseline' }, el('strong', e.title), pill(e.status)),
     el('div.muted.small',
       e.status === 'closed' ? `Winner: ${e.winner ?? '—'} · ${e.n_ballots} ballots · ${methods[e.method] ?? e.method}`
-        : `${e.n_candidates} books · ${e.n_ballots} ballots · ${methods[e.method] ?? e.method}`))));
+        : `${e.n_candidates} books · ${e.n_ballots} ballots · ${methods[e.method] ?? e.method}`)));
 }
 
 function newElectionBox(me) {
@@ -229,20 +227,24 @@ function newElectionBox(me) {
 }
 
 async function load() {
-  const [books, me] = await Promise.all([api('/api/books'), getMe()]);
-  const elections = el('div', el('p.muted', 'Loading…'));
+  const [books, me, { elections, methods }] = await Promise.all([api('/api/books'), getMe(), api('/api/elections')]);
   const { box: newElection, method: methodSelect } = newElectionBox(me);
+  methodSelect.append(...Object.entries(methods).map(([k, v]) => el('option', { value: k }, v)));
   const book = books.at(-1);
+  const electionSection = [
+    el('h2', 'Elections'),
+    el('p.small', el('a', { href: '/voting' }, 'How we vote')),
+    ...electionList(elections, methods),
+    newElection];
+  // While an election is open it comes first.
+  const active = elections.some((e) => e.status !== 'closed');
   main.replaceChildren(
+    ...(active ? electionSection : []),
     el('h1', 'Current book'),
     ...currentBook(book),
     ...(book && me ? progressSection() : []),
     ...(book ? scheduleSection(book, me) : []),
-    el('h2', 'Elections'),
-    el('p.small', el('a', { href: '/voting' }, 'How we vote')),
-    elections,
-    newElection);
-  await loadElections(elections, methodSelect);
+    ...(active ? [] : electionSection));
 }
 
 load().catch((err) => main.replaceChildren(el('p.error', err.message)));

@@ -50,3 +50,4 @@ UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/17333
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/64895' WHERE position = 21; -- Cod
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/50202953' WHERE position = 22; -- Piranesi
 UPDATE books_read SET goodreads_url = 'https://www.goodreads.com/book/show/241835818' WHERE position = 23; -- The End of Everything
+UPDATE books_read SET cover_url = 'https://covers.openlibrary.org/b/id/13028635-L.jpg', goodreads_url = 'https://www.goodreads.com/book/show/61242426', storygraph_url = 'https://app.thestorygraph.com/books/34c66d4e-2363-4a88-a43e-40baacae7afa' WHERE position = 24; -- Legends & Lattes

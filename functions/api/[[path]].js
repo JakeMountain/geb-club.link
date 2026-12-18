@@ -756,9 +756,10 @@ route('POST', '/api/elections/:id/close', async ({ db, params, body }) => {
   if (body.addToHistory !== false) {
     const nominator = winner.nominator_id
       ? (await db.prepare('SELECT name FROM members WHERE id = ?').bind(winner.nominator_id).first())?.name : null;
-    stmts.push(db.prepare(`INSERT INTO books_read (position, title, author, nominator, read_date, notes, election_id, storygraph_url, goodreads_url)
-      VALUES ((SELECT COALESCE(MAX(position), 0) + 1 FROM books_read), ?, ?, ?, strftime('%Y-%m', 'now'), ?, ?, ?, ?)`)
-      .bind(winner.title, winner.author, nominator, `${METHODS[e.method]}: "${e.title}"`, e.id, winner.storygraph_url, winner.goodreads_url));
+    const cover = winner.cover_id ? `https://covers.openlibrary.org/b/id/${winner.cover_id}-L.jpg` : null;
+    stmts.push(db.prepare(`INSERT INTO books_read (position, title, author, nominator, read_date, notes, election_id, cover_url, storygraph_url, goodreads_url)
+      VALUES ((SELECT COALESCE(MAX(position), 0) + 1 FROM books_read), ?, ?, ?, strftime('%Y-%m', 'now'), ?, ?, ?, ?, ?)`)
+      .bind(winner.title, winner.author, nominator, `${METHODS[e.method]}: "${e.title}"`, e.id, cover, winner.storygraph_url, winner.goodreads_url));
   }
   await db.batch(stmts);
   return json({ ok: true, winner: winner.title });
